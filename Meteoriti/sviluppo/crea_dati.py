@@ -1,6 +1,7 @@
-"""Crea gli esempi: oggetti disegnati in foto di terreni reali e passati dallo stesso rilevatore del programma.
+"""Crea gli esempi per la rete del punteggio: oggetti disegnati in foto di terreni reali e passati dallo stesso rilevatore del programma.
 
 Uso: python crea_dati.py USCITA.npz ESEMPI_PER_FOTO SEME < elenco_foto.txt
+Usa anche la rete di ricerca: va quindi eseguito dopo averla addestrata e inserita nel programma.
 """
 import math
 import os
@@ -16,6 +17,8 @@ import meteoriti_sintetici as ms
 
 # Più permissivo del programma, così la rete vede anche i casi dubbi.
 PAR = c.Parametri(min_cm=6, max_cm=60, contrasto=2.0, contrasto_min=12, stacco_min=0.4, max_per_immagine=1000)
+CERCA = c.cercatrice()
+CERCA.soglia -= 0.5
 
 
 def una(arg):
@@ -33,7 +36,7 @@ def una(arg):
         im = im[y:y + 1400, x:x + 2200].copy()
     alto, largo = im.shape[:2]
     messi = []
-    sole = (r.uniform(0, 2 * math.pi), math.radians(r.uniform(22, 70)))
+    sole = ms.sole_a_caso(r)
     for _ in range(quanti * 3):
         if len(messi) >= quanti:
             break
@@ -49,7 +52,7 @@ def una(arg):
     X, tipi, diam = [], [], []
     visti = set()
     naturali = 0
-    for p in c.rileva(q.y, 10.0, PAR):
+    for p in c.rileva(q.y, 10.0, PAR, CERCA):
         k = min(range(len(messi)), key=lambda i: math.hypot(p.x - messi[i][0], p.y - messi[i][1])) if messi else None
         dist = math.hypot(p.x - messi[k][0], p.y - messi[k][1]) if messi else 1e9
         if messi and dist < max(3, 0.5 * messi[k][2]) and k not in visti:

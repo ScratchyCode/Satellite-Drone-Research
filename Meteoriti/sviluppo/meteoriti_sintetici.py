@@ -27,8 +27,16 @@ def _forma(r, lato, raggio, allungamento, asperita):
     return h * (1 + 0.12 * _rumore(r, lato, raggio * 0.7)), rho
 
 
+def sole_a_caso(r):
+    """(azimut, altezza) del sole in radianti, o altezza None con il cielo coperto. A fine dicembre in pianura
+    padana il sole non supera i 22 gradi: le ombre basse devono essere ben rappresentate."""
+    azimut = r.uniform(0, 2 * math.pi)
+    return azimut, None if r.random() < 0.3 else math.radians(r.uniform(9, 65) if r.random() < 0.5 else r.uniform(9, 25))
+
+
 def disegna(im, x, y, diametro, r, tipo="meteorite", sole=None):
-    """Modifica `im` (BGR uint8) sul posto. `diametro` è in pixel. False se non c'è spazio."""
+    """Modifica `im` (BGR uint8) sul posto. `diametro` è in pixel, `sole` come in sole_a_caso.
+    False se non c'è spazio."""
     s = 1 if diametro > 40 else 2 if diametro > 20 else 4
     raggio = diametro / 2 * s
     m = int(diametro * 3 + 6)
@@ -40,21 +48,27 @@ def disegna(im, x, y, diametro, r, tipo="meteorite", sole=None):
     base = cv2.resize(zona, (lato, lato), interpolation=cv2.INTER_CUBIC).astype(np.float32)
     c = slice(lato // 4, 3 * lato // 4)
     terreno = float(np.median(base[c, c] @ np.array([0.114, 0.587, 0.299], np.float32)))
-    azimut, alzo = sole or (r.uniform(0, 2 * math.pi), math.radians(r.uniform(22, 70)))
+    azimut, alzo = sole or sole_a_caso(r)
+    coperto = alzo is None
+    alzo = math.pi / 2 if coperto else alzo
     luce = np.array([math.cos(azimut) * math.cos(alzo), math.sin(azimut) * math.cos(alzo), math.sin(alzo)], np.float32)
 
     allung = 1 + abs(r.normal(0, 0.35)) if tipo != "foglia" else r.uniform(1.6, 3.5)
     h, rho = _forma(r, lato, raggio, min(allung, 3.5), {"foglia": 0.45, "buca": 0.3, "ombra": 0.35}.get(tipo, 0.16))
     corpo = np.clip((1 - rho) * raggio / (0.7 * s) + 0.5, 0, 1)
-    spessore = raggio * r.uniform(0.6, 1.1)
+    spessore = raggio * (r.uniform(0.6, 1.1) if r.random() < 0.7 else r.uniform(0.2, 0.6))   # a volte interrato
     gy, gx = np.gradient(cv2.GaussianBlur(h, (0, 0), max(0.5, raggio * 0.08)) * spessore)
     norma = np.sqrt(gx ** 2 + gy ** 2 + 1)
     lamb = np.clip((-gx * luce[0] - gy * luce[1] + luce[2]) / norma, 0, 1) / max(luce[2], 0.35)
-    ambiente = r.uniform(0.3, 0.6)
+    ambiente = r.uniform(0.75, 0.95) if coperto else r.uniform(0.3, 0.6)
     shading = ambiente + (1 - ambiente) * np.minimum(lamb, 1.8)
 
-    uscita = base
-    if tipo in ("meteorite", "sasso_chiaro", "colorato") and r.random() < 0.85:
+    # Il risultato è terreno * resta + aggiunta: dove l'oggetto non arriva il terreno rimane identico.
+    resta = np.ones((lato, lato), np.float32)
+    if tipo in ("meteorite", "sasso_chiaro", "colorato") and coperto:
+        contatto = cv2.GaussianBlur(corpo.astype(np.float32), (0, 0), raggio * 0.35)
+        resta -= r.uniform(0.1, 0.5) * contatto
+    elif tipo in ("meteorite", "sasso_chiaro", "colorato") and r.random() < 0.9:
         # Ombra portata: la sagoma trascinata in direzione opposta al sole.
         lungo = spessore * r.uniform(0.5, 1.0) / math.tan(alzo)
         passi = max(2, int(lungo / max(1, raggio * 0.15)))
@@ -65,7 +79,7 @@ def disegna(im, x, y, diametro, r, tipo="meteorite", sole=None):
                           [0, 1 - 0.35 * q, lato / 2 * 0.35 * q - luce[1] / math.cos(alzo) * lungo * q]], np.float32)
             ombra = np.maximum(ombra, cv2.warpAffine(corpo.astype(np.float32), A, (lato, lato)))
         ombra = cv2.GaussianBlur(ombra, (0, 0), max(0.5, raggio * 0.07))
-        uscita = uscita * (1 - r.uniform(0.35, 0.7) * ombra[..., None])
+        resta -= r.uniform(0.35, 0.75) * ombra
 
     grana = 1 + r.uniform(0.02, 0.10) * _rumore(r, lato, max(1.5, raggio * 0.15)) + 0.05 * _rumore(r, lato, raggio * 0.5)
     if tipo == "meteorite":
@@ -102,14 +116,17 @@ def disegna(im, x, y, diametro, r, tipo="meteorite", sole=None):
     if tipo in ("meteorite", "sasso_chiaro", "colorato") and r.random() < 0.3:   # fili d'erba davanti
         lum = base @ np.array([0.114, 0.587, 0.299], np.float32)
         corpo = corpo * (1 - 0.9 * (lum > np.percentile(lum[c, c], r.uniform(75, 95))))
-    uscita = uscita * (1 - corpo[..., None]) + colore * corpo[..., None]
-    uscita = cv2.GaussianBlur(uscita, (0, 0), s * r.uniform(0.35, 0.8))
-    piccolo = cv2.resize(uscita, (2 * m, 2 * m), interpolation=cv2.INTER_AREA)
-    originale = cv2.resize(cv2.GaussianBlur(cv2.resize(zona, (lato, lato), interpolation=cv2.INTER_CUBIC), (0, 0), s * 0.35),
-                           (2 * m, 2 * m), interpolation=cv2.INTER_AREA)
-    # Fuori dall'oggetto e dalla sua ombra il terreno resta identico all'originale.
-    cambia = cv2.GaussianBlur((np.abs(piccolo - originale).max(2) > 6).astype(np.float32), (0, 0), 1.0)[..., None]
-    im[yi:yi + 2 * m, xi:xi + 2 * m] = np.clip(zona * (1 - cambia) + piccolo * cambia + 0.5, 0, 255).astype(np.uint8)
+    resta *= 1 - corpo
+    if tipo in ("buca", "ombra", "sfumato"):   # cambiano solo la luminosità del terreno
+        resta += corpo * (colore / np.maximum(base, 1)).mean(2)
+        aggiunta = np.zeros_like(base)
+    else:
+        aggiunta = (colore * corpo[..., None]).astype(np.float32)
+    sfoca = s * r.uniform(0.35, 0.8)
+    resta, aggiunta = (cv2.resize(cv2.GaussianBlur(v, (0, 0), sfoca), (2 * m, 2 * m), interpolation=cv2.INTER_AREA)
+                       for v in (resta, aggiunta))
+    resta[resta > 0.99] = 1
+    im[yi:yi + 2 * m, xi:xi + 2 * m] = np.clip(zona * resta[..., None] + aggiunta + 0.5, 0, 255).astype(np.uint8)
     return True
 
 

@@ -9,20 +9,30 @@ Programmi in Python che analizzano immagini satellitari e video da drone e riass
 
 ## Meteoriti
 
-`cercameteoriti.py` legge i video dei voli, individua gli oggetti scuri e compatti che stonano con il terreno e tiene quelli che ricompaiono nello stesso punto in più fotogrammi. Una rete neurale, già inclusa nel file, dà a ciascuno un punteggio da 0 a 100.
+`cercameteoriti.py` legge i video dei voli, cerca gli oggetti scuri e compatti con una rete neurale e con il contrasto sul terreno, e tiene quelli che ricompaiono nello stesso punto in più fotogrammi. Una seconda rete dà a ciascuno un punteggio da 0 a 100. Le reti sono già dentro il file.
 
-Per ogni candidato il report mostra foto, punteggio, coordinate GPS con link alla mappa e dimensione stimata, con i pulsanti Sì, Forse e No per il giudizio. Un esempio ottenuto da voli simulati è in [`report_di_esempio.html`](Meteoriti/report_di_esempio.html): scaricalo e aprilo nel browser.
+L'apprendimento automatico non decide da solo: è affiancato alla regola del contrasto, che riprende l'idea della prima versione del 2023, e ai controlli su dimensioni e ricomparsa dell'oggetto. L'ultima parola è di chi guarda il report. I passaggi sono spiegati in [Come vengono scelti i candidati](Meteoriti/README.md#come-vengono-scelti-i-candidati).
+
+Per ogni candidato il report mostra foto, punteggio, coordinate GPS con link alla mappa e dimensione stimata, con i pulsanti per il giudizio. Un esempio ottenuto da voli simulati è in [`report_di_esempio.html`](Meteoriti/report_di_esempio.html): scaricalo e aprilo nel browser.
 
 Serve Python 3.10 o successivo.
 
 ```
 pip install numpy opencv-python-headless av pillow
-python Meteoriti/cercameteoriti.py CARTELLA_DEI_VIDEO
+python Meteoriti/cercameteoriti.py --piano --massa 100 700        come volare per pietre di quella massa
+python Meteoriti/cercameteoriti.py --controllo CARTELLA           sul campo: i video vanno bene?
+python Meteoriti/cercameteoriti.py CARTELLA --massa 100 700       analisi e report
 ```
 
-È pensato per il DJI Mavic Mini, ma accetta anche i video degli altri DJI. Come volare, opzioni e limiti sono nel [README del progetto](Meteoriti/README.md).
+Ogni analisi salva anche la mappa del terreno esaminato e un registro con parametri, versioni e impronte dei video, per poterla ripetere e verificare. Con pietre di prova posate sul campo il programma misura la propria efficacia.
 
-**Stato:** finora è stato provato solo su voli simulati, dove ha trovato 19 meteoriti finti su 24. Indica dove guardare: solo l'analisi del campione stabilisce se una pietra è un meteorite.
+| Documento | Contenuto |
+|---|---|
+| [README](Meteoriti/README.md) | installazione, uso e opzioni |
+| [PROTOCOLLO](Meteoriti/PROTOCOLLO.md) | come condurre una giornata di ricerca |
+| [METODO](Meteoriti/METODO.md) | funzionamento, addestramento, misure e limiti |
+
+**Stato:** finora è stato provato solo su voli simulati; le misure sono in [METODO](Meteoriti/METODO.md#misure). Indica dove guardare: solo l'analisi del campione stabilisce se una pietra è un meteorite.
 
 ## Satelliti
 
@@ -62,9 +72,11 @@ Il risultato è `report.html`, nella cartella da cui lanci il programma, insieme
 ```
 Meteoriti/
   cercameteoriti.py        programma completo, rete neurale compresa
-  README.md                guida all'uso e al volo
+  README.md                guida all'uso
+  PROTOCOLLO.md            come condurre una giornata di ricerca
+  METODO.md                funzionamento, misure e limiti
   report_di_esempio.html   report da aprire nel browser
-  sviluppo/                programmi per addestrare e provare la rete
+  sviluppo/                programmi per addestrare e provare le reti
   Meteor.py                prima versione del 2023, lavora su singole foto
 Satelliti/
   GoogleMapRGB.py          ricerca singola

@@ -1,0 +1,13 @@
+uav-survey-strategy-dataset assessment/grass_ladder/15m/DJI_20260422090223_0569_D_JPG.rf.ad7068333d6fb85f59e01065e815df82.jpg
+uav-survey-strategy-dataset assessment/grass_ladder/5m/DJI_20260422090130_0566_D_JPG.rf.b7f42918c7d898e05a57c9d982213b05.jpg
+uav-survey-strategy-dataset assessment/grass_ladder/5m/DJI_20260422090141_0567_D_JPG.rf.217303e8aee8b4ab79c7293717808980.jpg
+uav-survey-strategy-dataset assessment/high_altitude/15m/DJI_20260413071601_0029_D.JPG
+uav-survey-strategy-dataset assessment/high_altitude/5m/DJI_20260413071535_0027_D.JPG
+uav-survey-strategy-dataset assessment/noise_field/11m/DJI_20260422120004_0604_D_JPG.rf.da98bccffc8f6584e8a3e280a8f6b72e.jpg
+uav-survey-strategy-dataset assessment/noise_field/12m/DJI_20260422120011_0605_D_JPG.rf.a7eea800e23df03b721e0291db25b551.jpg
+uav-survey-strategy-dataset assessment/noise_field/15m/DJI_20260422120018_0606_D_JPG.rf.8794937360e322380c214a4b12276a22.jpg
+uav-survey-strategy-dataset assessment/noise_field/5m/DJI_20260422115900_0599_D_JPG.rf.a2bc0954c115f63d4dfae845aed92908.jpg
+uav-survey-strategy-dataset assessment/noise_field/5m/DJI_20260422115909_0600_D_JPG.rf.d4ab4270c2489b17050c5c5ab311ea0f.jpg
+uav-survey-strategy-dataset assessment/noise_field/7m/DJI_20260422115924_0601_D_JPG.rf.5754c039eff234f43cd9d1a58b982a67.jpg
+uav-survey-strategy-dataset assessment/noise_field/7m/DJI_20260422115939_0602_D_JPG.rf.7628962dadffa2c6e345d774438f15c7.jpg
+uav-survey-strategy-dataset assessment/noise_field/9m/DJI_20260422115952_0603_D_JPG.rf.31f23338da1d021253352db3efc64e83.jpg

@@ -1,6 +1,9 @@
 # Cercameteoriti
 
-Dai una cartella con i video dei voli, ottieni un report HTML con foto e coordinate GPS dei possibili meteoriti. È pensato per il DJI Mavic Mini, ma accetta anche i video degli altri DJI.
+Dai una cartella con i video dei voli, ottieni un report HTML con foto e coordinate GPS dei possibili meteoriti, la mappa del terreno esaminato e un registro che permette di ricontrollare tutto in seguito. È pensato per il DJI Mavic Mini, ma accetta anche i video degli altri DJI.
+
+- **[PROTOCOLLO.md](PROTOCOLLO.md)**: come preparare e condurre una giornata di ricerca.
+- **[METODO.md](METODO.md)**: come funziona, con quali dati è addestrato, quanto trova, limiti.
 
 ## Installazione (una volta sola)
 
@@ -12,64 +15,82 @@ pip install numpy opencv-python-headless av pillow
 
 ## Uso
 
-```
-python cercameteoriti.py "C:\Voli\26 dicembre"
-```
+| Quando | Comando |
+|---|---|
+| Prima di partire: quota, velocità e distanza fra le strisce | `python cercameteoriti.py --piano --massa 100 700` |
+| Sul campo: i video vanno bene? | `python cercameteoriti.py --controllo CARTELLA --massa 100 700` |
+| Analisi e report | `python cercameteoriti.py CARTELLA --massa 100 700` |
+| Dopo: quante pietre di prova ha trovato? | `python cercameteoriti.py --valuta pietre_di_prova.csv giudizi_DATA.json` |
 
-Senza argomenti il programma chiede la cartella. Il report (`report_meteoriti_DATA_ORA.html`) viene salvato accanto ai video, con una mappa `.kml` per Google Earth. Dal report si può:
+`--massa` è la massa attesa in grammi. Senza, cerca pietre da 3 a 20 cm.
 
-- aprire ogni punto in Google Maps;
-- segnare Sì, Forse, No e scrivere note;
-- filtrare per punteggio e salvare la tabella in Excel.
+L'analisi salva accanto ai video:
 
-## Come volare con il Mavic Mini
+| File | Contenuto |
+|---|---|
+| `report_meteoriti_DATA.html` | candidati con foto, punteggio e coordinate, pulsanti per il giudizio, esportazione in Excel |
+| `mappa_DATA.kml` | candidati, voli e area esaminata, per Google Earth e le app di mappe |
+| `candidati_DATA.csv` | la stessa tabella, per altri programmi |
+| `analisi_DATA.json` | versione, parametri, impronte dei video e conteggi: serve a ripetere e verificare l'analisi |
+| `esempi_DATA.npz` | ritagli dei candidati e di alcuni scartati, per i futuri addestramenti |
 
-1. **Prima del volo attiva i sottotitoli del video nelle impostazioni della camera di DJI Fly.** Secondo gli utenti dei forum è così che il Mavic Mini scrive GPS e quota nel video. Senza, il programma chiede la quota ma non può dare le coordinate, a meno di usare il CSV di AirData (sotto).
-2. Video 2.7K, camera verso il basso (-90°).
-3. Quota di 6-8 m dal terreno. A 8 m un pixel vale circa 4 mm e la pietra più piccola riconoscibile misura circa 3 cm.
-4. Velocità fino a 3 m/s, con sole alto e senza ombre lunghe.
-5. Percorso a strisce parallele: a 8 m ogni striscia copre circa 11 m, quindi distanziale di 8-9 m.
+## Come vengono scelti i candidati
 
-### Coordinate più precise
+Le reti neurali non lavorano a occhi chiusi: sono inserite in una serie di controlli geometrici e fisici, e l'ultima parola resta a chi guarda il report.
 
-Nei sottotitoli alcuni DJI scrivono il GPS a passi di circa 10 m; il programma avvisa quando succede. Se carichi il registro del volo su AirData e metti il CSV scaricato nella cartella dei video, il programma lo abbina da solo e usa le coordinate più precise.
+L'idea di partenza è quella di [`Meteor.py`](Meteor.py), la prima versione del 2023: un meteorite appena caduto ha la crosta scura, quindi si cercano le macchie scure abbastanza grandi. Lì la soglia era fissa (luminosità sotto 40, almeno 400 pixel) e dipendeva dalla luce e dalla quota. Qui l'idea è la stessa, ma il codice è riscritto e la soglia si adatta al terreno.
 
-## Opzioni utili
+| Passaggio | Che cosa fa | Che cosa scarta |
+|---|---|---|
+| 1. Scala | Dalla quota ricava quanti millimetri vale un pixel | |
+| 2. Ricerca | Due metodi affiancati segnalano gli oggetti scuri: il **contrasto** con il terreno intorno, erede di `Meteor.py`, e una **rete di ricerca** addestrata | Oggetti troppo piccoli o troppo grandi per la massa attesa. Il contrasto scarta anche quelli allungati, frastagliati o sfumati |
+| 3. Conferma | Segue il movimento del terreno e controlla che l'oggetto ricompaia nello stesso punto in almeno 3 fotogrammi | Riflessi, disturbi dell'immagine, cose che si muovono |
+| 4. Punteggio | Una **seconda rete** guarda da vicino solo gli oggetti rimasti e dà un voto da 0 a 100 | Oggetti che somigliano di più a buche, ombre, foglie o sassi comuni |
+| 5. Giudizio | Una persona guarda foto e posizione nel report | Tutto il resto |
+
+I due metodi del passaggio 2 si sommano: basta che uno dei due segnali un oggetto perché vada avanti. Il contrasto è una regola leggibile, che non dipende dagli esempi di addestramento, ma nell'erba perde molte pietre. La rete ne recupera una parte. Se il contrasto facesse da filtro prima della rete, quelle pietre sarebbero perse in partenza.
+
+Nei quattro voli simulati descritti in [METODO.md](METODO.md#misure) la scrematura è stata questa:
+
+| | Quanti |
+|---|---|
+| Segnalazioni nei singoli fotogrammi (lo stesso oggetto conta più volte) | 98.919 |
+| Oggetti confermati in più fotogrammi | 9.398 |
+| Con punteggio di almeno 50 | 1.316 |
+| Mostrati nel report, dal punteggio più alto | 500 |
+
+La scrematura può sbagliare: qualche meteorite viene scartato e molti oggetti qualunque restano. Per questo l'efficacia va misurata sul campo con le pietre di prova. Ogni analisi salva questi conteggi, quindi si può sempre ricostruire dove sono stati eliminati gli oggetti.
+
+## In volo con il Mavic Mini
+
+Sottotitoli del video attivi in DJI Fly, 2.7K, camera a -90°, 5 m di quota, 2-3 m/s, strisce ogni 5 m, tempo di scatto di 1/1000 s o più breve, meglio con cielo coperto. I dettagli e i motivi sono nel [protocollo](PROTOCOLLO.md).
+
+Se il report avvisa che il GPS è scritto a passi larghi, carica il registro del volo su AirData e metti il CSV nella cartella dei video: il programma lo abbina da solo e usa le coordinate più precise.
+
+## Altre opzioni
 
 | Opzione | A cosa serve |
 |---|---|
-| `--quota 8` | Altezza dal terreno, se manca nei video |
-| `--min-cm 3 --max-cm 20` | Dimensioni delle pietre cercate |
+| `--quota 5` | Altezza dal terreno, se manca nei video o è sbagliata |
+| `--min-cm 3 --max-cm 20` | Dimensioni cercate, al posto di `--massa` |
 | `--punteggio-min 50` | Punteggio minimo per entrare nel report |
 | `--max-candidati 500` | Righe massime del report, a partire dai punteggi più alti |
-| `--contrasto 2.3` | Più basso trova pietre meno evidenti, ma è più lento |
 | `--processi 2` | Video analizzati insieme |
 
-## Limiti
+## Quanto trova
 
-- La rete è addestrata con meteoriti disegnati al computer dentro foto di terreni reali. Su un volo vero va ancora misurata.
-- Non distingue un meteorite da un sasso scuro di aspetto simile. Indica dove guardare: solo l'analisi del campione stabilisce se è un meteorite.
-- Una pietra coperta dall'erba alta, dalla neve o dagli alberi non si vede.
-- In montagna la quota del drone è misurata dal punto di decollo. Il programma corregge la scala con il GPS solo se le coordinate sono abbastanza precise (CSV di AirData).
-- Se il drone ripassa sulla stessa pietra, questa compare più volte.
+Nei voli simulati a 5 m, con pietre da 100 a 700 g, sole basso o cielo coperto:
 
-## Migliorare la rete
-
-Nel report, "Salva i giudizi" crea un file con le foto e i tuoi Sì, Forse, No. Conserva questi file: sono gli esempi veri che servono per addestrare di nuovo la rete sui tuoi terreni. I programmi usati per l'addestramento sono in `sviluppo/`.
-
-## Prove su voli simulati
-
-Due voli simulati di 11-12 secondi (2.7K, 8 m di quota) sopra foto reali di prato e di sabbia mai usate nell'addestramento, con 24 meteoriti disegnati da 4 a 12 cm:
-
-| | Prato | Sabbia |
+| Terreno | Trovate | Trovate guardando solo i primi 500 candidati per ettaro |
 |---|---|---|
-| Meteoriti trovati | 9 su 12 | 10 su 12 |
-| Posizione in classifica | dal 1° al 9° posto | dal 1° al 10° posto |
-| Altri candidati nel report | 65 | 11 |
+| Sabbia con erba secca | 83 su 86 | 82 su 86 |
+| Prato | 52 su 68 | 27 su 68 |
 
-I risultati sono ottimistici: le pietre di prova sono disegnate dallo stesso programma usato per l'addestramento, e su queste foto è stata regolata la sensibilità della ricerca.
+Le misure complete sono in [METODO.md](METODO.md#misure). Sono ottenute con meteoriti disegnati su foto di terreni reali e quindi ottimistiche: **su un volo vero l'efficacia non è ancora stata misurata.** Il volo di taratura del protocollo serve a questo.
+
+Il programma indica dove guardare. Solo l'analisi del campione stabilisce se una pietra è un meteorite.
 
 ## Immagini usate
 
 - Addestramento: [Open Images](https://storage.googleapis.com/openimages/web/index.html), OpenDroneMap (aukerman, bellus, copr), [CWFID](https://github.com/cwfid/dataset).
-- Verifica: OpenDroneMap (pacifica) e [Fly High or Fly Low?](https://github.com/roguebytes/uav-survey-strategy-dataset) (Loewenich e altri, CC BY 4.0). Il prato del report di esempio viene da quest'ultima raccolta.
+- Verifica: Open Images (immagini diverse), OpenDroneMap (pacifica) e [Fly High or Fly Low?](https://github.com/roguebytes/uav-survey-strategy-dataset) (Loewenich e altri, CC BY 4.0). Il prato del report di esempio viene da quest'ultima raccolta.

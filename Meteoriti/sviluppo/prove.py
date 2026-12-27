@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree
 
 import av
 import cv2
@@ -18,7 +19,13 @@ import cercameteoriti as c
 import meteoriti_sintetici as ms
 
 T = "1\n00:00:01,000 --> 00:00:01,033\n"
-RETE = c.Rete(c.PESI)
+RETE, CERCA = c.Rete(c.PESI), c.cercatrice()
+PROGRAMMA = os.path.join(os.path.dirname(QUI), "cercameteoriti.py")
+
+
+def lancia(*argomenti):
+    return subprocess.run([sys.executable, PROGRAMMA, *argomenti], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
 
 
 def terreno(largo, alto, seme=0):
@@ -58,7 +65,7 @@ def crea_video(percorso, testo=None, secondi=6, mm=5.0):
 
 def dji(est):
     lon = 9.0 + est / (c.METRI_PER_GRADO * math.cos(math.radians(45)))
-    return f"[focal_len: 24.00] [latitude: 45.0000000] [longitude: {lon:.7f}] [rel_alt: 3.330 abs_alt: 100.0]"
+    return f"[focal_len: 24.00] [latitude: 45.0000000] [longitude: {lon:.7f}] [shutter : 1/1000.0] [rel_alt: 3.330 abs_alt: 100.0]"
 
 
 class Telemetria(unittest.TestCase):
@@ -75,7 +82,7 @@ class Telemetria(unittest.TestCase):
         self.controlla("GPS(36.6146,-6.1120,0.0M) BAROMETER:9.3M", 36.6146, -6.112, 9.3)
         # Mavic Mini: longitudine per prima, il terzo numero sono i satelliti
         self.controlla("F/2.8, SS 206.14, ISO 150, EV 0, GPS (12.4964, 41.9028, 15), D 24.26m, H 6.00m, H.S 0.00m/s",
-                       41.9028, 12.4964, 6)
+                       41.9028, 12.4964, 6, scatto=1 / 206.14)
         self.controlla("F/2.8, GPS (-58.8517, -34.2379, 15), D 1.0m, H 85.80m", -34.2379, -58.8517, 85.8)
         self.controlla("[latitude: 0.000000] [longitude: 0.000000] [rel_alt: 5.0 abs_alt: 0]", None, None, 5)
 
@@ -94,6 +101,8 @@ class Telemetria(unittest.TestCase):
 
 class Video(unittest.TestCase):
     def test_programma(self):
+        """Dal video ai file di uscita, due volte: i risultati devono essere giusti e identici."""
+        esiti = []
         with tempfile.TemporaryDirectory() as d:
             srt = crea_video(os.path.join(d, "a.MP4"), dji)
             with open(os.path.join(d, "a.SRT"), "w") as f:
@@ -101,23 +110,90 @@ class Video(unittest.TestCase):
             crea_video(os.path.join(d, "senza.mp4"))
             with open(os.path.join(d, "a.MP4"), "rb") as f, open(os.path.join(d, "rotto.mp4"), "wb") as g:
                 g.write(f.read()[:2000])
-            r = subprocess.run([sys.executable, os.path.join(os.path.dirname(QUI), "cercameteoriti.py"), d,
-                                "--processi", "2"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertIn("Quota di volo assente", r.stdout)
-            self.assertIn("rotto.mp4: 0 candidati", r.stdout)
-            nome, = [n for n in os.listdir(d) if n.endswith(".html")]
-            with open(os.path.join(d, nome), encoding="utf-8") as f:
-                testo = f.read()
-        import html
-        import re
-        trovati = [json.loads(html.unescape(x)) for x in re.findall(r'data-x="([^"]*)"', testo)]
+            for processi in ("1", "2"):
+                uscita = os.path.join(d, "uscita" + processi)
+                r = lancia(d, "--processi", processi, "-o", uscita)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("Quota di volo assente", r.stdout)
+                self.assertIn("rotto.mp4: 0 candidati", r.stdout)
+                file = {n.split("_")[0]: os.path.join(uscita, n) for n in os.listdir(uscita)}
+                self.assertEqual(set(file), {"report", "mappa", "candidati", "analisi", "esempi"})
+                with open(file["analisi"], encoding="utf-8") as f:
+                    esiti.append(json.load(f))
+            with open(file["report"], encoding="utf-8") as f:
+                self.assertNotRegex(f.read(), "@[A-Z]+@")
+            mappa = xml.etree.ElementTree.parse(file["mappa"])
+            self.assertTrue(mappa.findall(".//{http://www.opengis.net/kml/2.2}Polygon"))
+            with np.load(file["esempi"]) as z:
+                self.assertEqual(z["X"].shape[1:], (c.LATO_RETE, c.LATO_RETE, 3))
+                self.assertTrue(set(z["id"]) >= {k["id"] for k in esiti[1]["candidati"]})
+            r = lancia("--controllo", d)
+            self.assertEqual(r.returncode, 1)
+            self.assertRegex(r.stdout, r"VA BENE +a\.MP4")
+            self.assertRegex(r.stdout, r"DA RIFARE +senza\.mp4")
+            impronta = c.impronta_file(os.path.join(d, "a.MP4"))
+        for k in ("candidati", "file", "totali"):
+            self.assertEqual(esiti[0][k], esiti[1][k])
+        trovati = esiti[0]["candidati"]
         for est, sud, cm in PIETRE:
             nord = 450 * 0.005 - sud
-            vicini = [q for q in trovati if math.dist(c.in_metri(q[2], q[3], 45.0, 9.0), (est, nord)) < 0.3]
+            vicini = [q for q in trovati if math.dist(c.in_metri(q["lat"], q["lon"], 45.0, 9.0), (est, nord)) < 0.3]
             self.assertEqual(len(vicini), 1, (est, sud, trovati))
-            self.assertAlmostEqual(vicini[0][5], cm, delta=0.35 * cm)
-        self.assertNotRegex(testo, "@[A-Z]+@")
+            self.assertAlmostEqual(vicini[0]["diametro_cm"], cm, delta=0.35 * cm)
+        a = next(f for f in esiti[0]["file"] if f["nome"] == "a.MP4")
+        self.assertEqual(a["sha256"], impronta)
+        # Inquadratura di 4,8 x 3,6 m che avanza di 6,5 m, con un fotogramma esaminato ogni 0,43 m: la striscia è lunga
+        # 11,3 m, ma i primi e gli ultimi due passi sono visti meno di 3 volte.
+        self.assertAlmostEqual(esiti[0]["totali"]["area_esaminata_m2"], (11.3 - 4 * 0.43) * 3.6, delta=2.5)
+        self.assertAlmostEqual(a["velocita_m_s"][1], 6.5 / 6, delta=0.05)
+        self.assertAlmostEqual(a["strisciata_px"][1], 6.5 / 6 / 0.005 / 1000, delta=0.02)
+
+
+class Valutazione(unittest.TestCase):
+    def test_intervallo(self):     # valori di riferimento del metodo di Wilson
+        for (k, n), (a, b) in {(9, 12): (0.468, 0.911), (0, 10): (0, 0.278), (10, 10): (0.722, 1)}.items():
+            self.assertAlmostEqual(c.intervallo(k, n)[0], a, 3)
+            self.assertAlmostEqual(c.intervallo(k, n)[1], b, 3)
+
+    def test_pietre(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pietre.csv"), "w") as f:
+                f.write("etichetta;diametro_cm;terreno\nP1;4,5;arato\nP2;5;arato\nP3;7;prato\n")
+            def g(n, punti, tipo, nota):
+                return {"giudizio": tipo, "note": nota, "id": str(n), "dati": [n, punti]}
+            dati = {"area_m2": 500, "punteggi": [99, 90, 80, 60],
+                    "giudizi": [g(1, 99, "prova", "p1"), g(2, 90, "prova", " P3 "), g(3, 80, "prova", "P3"), g(4, 60, "no", "")]}
+            with open(os.path.join(d, "g.json"), "w") as f:
+                json.dump(dati, f)
+            r = lancia("--valuta", os.path.join(d, "pietre.csv"), os.path.join(d, "g.json"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            nome, = [n for n in os.listdir(d) if n.startswith("valutazione")]
+            with open(os.path.join(d, nome)) as f:
+                e = json.load(f)
+        gruppi = {q["gruppo"]: (q["posate"], q["trovate"]) for q in e["gruppi"]}
+        self.assertEqual(gruppi, {"tutte": (3, 2), "da 4 a 6 cm": (2, 1), "da 6 a 8 cm": (1, 1), "arato": (2, 1), "prato": (1, 1)})
+        self.assertEqual((e["non_trovate"], e["altri_candidati"], e["altri_candidati_per_ettaro"]), (["P2"], 1, 20))
+
+    def test_massa(self):
+        self.assertAlmostEqual(c.diametro_da_massa(100), 3.87, 2)
+        r = lancia("--piano", "--massa", "100", "700")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_vicini(self):
+        def k(video, t, est, cm=5):
+            lat, lon = c.in_gradi(est, 0, 45.0, 8.0)
+            return c.Candidato(video, t, 0, 0, cm, 3, 3, b"", 50, lat, lon, "pietra")
+        v = c.segna_vicini([k("a", 10, 0), k("a", 12, 1), k("b", 12, 0.5), k("a", 60, 0.2), k("b", 90, 0.2, 15), k("b", 1, 9)])
+        self.assertEqual([q and q[0] for q in v], [None, None, 1, 1, None, None])
+
+    def test_area(self):
+        """Due strisce che lasciano scoperto il centro: il buco deve comparire nella mappa."""
+        def quadro(x0, y0, x1, y1):
+            return [c.in_gradi(x, y, 45.0, 8.0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+        lati = [quadro(0, 0, 20, 5), quadro(0, 15, 20, 20), quadro(0, 0, 5, 20), quadro(15, 0, 20, 20)]
+        area, contorni = c.area_esaminata([c.Esito("a", impronte=lati * 3 + [quadro(5, 5, 15, 15)] * 2)], 3)
+        self.assertAlmostEqual(area, 300, delta=2)
+        self.assertEqual([len(b) for _, b in contorni], [1])
 
 
 class Foto(unittest.TestCase):
@@ -129,8 +205,8 @@ class Foto(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f = os.path.join(d, "a.jpg")
             Image.fromarray(im[..., ::-1]).save(f, exif=exif, quality=95)
-            e = c.analizza_foto(f, c.Opzioni(quota=4.5), RETE)
-            self.assertTrue(c.analizza_foto(f, c.Opzioni(), RETE).avvisi)
+            e = c.analizza_foto(f, c.Opzioni(quota=4.5), RETE, CERCA)
+            self.assertTrue(c.analizza_foto(f, c.Opzioni(), RETE, CERCA).avvisi)
         k, = [k for k in e.candidati if math.hypot(k.x - 800, k.y - 500) < 6]
         self.assertAlmostEqual(k.lat, -31.5)
 
